@@ -1,0 +1,42 @@
+cameras:
+  - id: cam0
+    name: "Pool Camera (Webcam Demo)"
+    # Use integer 0 for webcam, or "rtsp://user:pass@ip/stream" for IP camera
+    source: "training/videos/kids/kids.mp4"
+
+    zones:
+      pool_deck:
+        # Pixel polygon for a 640x480 frame — central rectangle covering most of frame
+        # Edit these after running once and seeing the live view
+        polygon:
+          - [120, 80]
+          - [520, 80]
+          - [520, 400]
+          - [120, 400]
+        # From pool_deck an adult can supervise both deck and water
+        adult_can_supervise_from_here: [pool_deck, pool_water]
+
+      pool_water:
+        # Inner polygon = "in the water" zone
+        polygon:
+          - [180, 140]
+          - [460, 140]
+          - [460, 340]
+          - [180, 340]
+        # From pool_water an adult can ONLY supervise other people also in water
+        adult_can_supervise_from_here: [pool_water]
+
+    # Calibration: 4 pixel↔real-world point pairs
+    # For webcam demo these are approximate (room-scale estimates)
+    # Replace with precise measurements for a real pool install
+    calibration:
+      pixel_points:
+        - [120, 400]   # bottom-left of deck zone
+        - [520, 400]   # bottom-right of deck zone
+        - [520, 80]    # top-right of deck zone
+        - [120, 80]    # top-left of deck zone
+      world_points:
+        - [0.0, 0.0]   # origin
+        - [4.0, 0.0]   # 4m wide
+        - [4.0, 3.0]   # 4m wide, 3m deep
+        - [0.0, 3.0]   # 3m deep

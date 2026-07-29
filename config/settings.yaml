@@ -1,0 +1,29 @@
+pipeline:
+  target_fps: 8.0
+  detection_confidence: 0.40
+  detection_model: "yolov8n.pt"
+  pose_model: "yolov8n-pose.pt"
+
+classification:
+  child_max_height_m: 1.40    # below this → CHILD_LIKELY
+  adult_min_height_m: 1.60    # above this → ADULT_CONFIRMED
+  # between child_max and adult_min → AMBIGUOUS (treated conservatively as child)
+  # pixels_per_meter fallback when calibration is unavailable:
+  pixels_per_meter_fallback: 150.0
+
+supervision:
+  attention_score_weights:
+    orientation: 0.50     # head/torso facing toward child zone
+    proximity: 0.35       # within proximity_threshold_meters
+    line_of_sight: 0.15   # no occluding object (simplified: always 1.0 for now)
+  attention_score_threshold: 0.45          # rolling score below this = inattentive
+  inattention_alert_window_seconds: 8.0    # how long inattentive before alert fires
+  unmonitored_alert_dwell_seconds: 5.0     # how long without adult before alert fires
+  adult_proximity_threshold_meters: 3.5    # within this = "close enough"
+  adult_facing_max_angle_deg: 75.0         # within this angle = "facing toward"
+  adult_in_water_supervises_deck: false    # adult in pool cannot supervise pool deck
+  alert_cooldown_seconds: 30.0             # min seconds between repeat alerts
+
+api:
+  host: "0.0.0.0"
+  port: 8000

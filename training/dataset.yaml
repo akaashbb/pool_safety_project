@@ -1,0 +1,24 @@
+# YOLO dataset configuration for custom child/adult detection model
+#
+# Class map:
+#   0 = adult
+#   1 = child
+#
+# Directory structure expected:
+#   training/dataset/
+#     images/
+#       train/     ← 80% of labeled images go here
+#       val/       ← 20% of labeled images go here
+#     labels/
+#       train/     ← corresponding .txt label files
+#       val/
+
+path: training/dataset
+
+train: images/train
+val:   images/val
+
+nc: 2
+names:
+  0: adult
+  1: child

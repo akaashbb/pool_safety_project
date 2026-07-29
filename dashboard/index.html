@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pool Safety Monitor — Live Dashboard</title>
+  <meta name="description" content="Real-time child pool safety monitoring dashboard. Live camera feed, alert log, and supervision status." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── Design tokens ────────────────────────────────────────── */
+    :root {
+      --bg-base:    #080c14;
+      --bg-panel:   #0d1526;
+      --bg-card:    #111c30;
+      --bg-card-h:  #162038;
+      --border:     rgba(99,179,255,0.10);
+      --border-h:   rgba(99,179,255,0.25);
+      --accent:     #3b82f6;
+      --accent-glow:rgba(59,130,246,0.25);
+      --danger:     #ef4444;
+      --danger-glow:rgba(239,68,68,0.30);
+      --warn:       #f59e0b;
+      --warn-glow:  rgba(245,158,11,0.25);
+      --success:    #10b981;
+      --success-glow:rgba(16,185,129,0.25);
+      --text-1:     #f0f6ff;
+      --text-2:     #8facc8;
+      --text-3:     #4a6480;
+      --mono:       'JetBrains Mono', monospace;
+      --sans:       'Inter', sans-serif;
+      --radius:     12px;
+      --radius-sm:  8px;
+    }
+
+    /* ── Reset ──────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg-base);
+      color: var(--text-1);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Scrollbar ──────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-base); }
+    ::-webkit-scrollbar-thumb { background: var(--border-h); border-radius: 3px; }
+
+    /* ── Header ─────────────────────────────────────────────── */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 28px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 100;
+      backdrop-filter: blur(12px);
+    }
+    .header-brand {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .header-icon {
+      width: 38px; height: 38px;
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+    .header-title {
+      font-size: 17px; font-weight: 700; letter-spacing: -0.3px;
+    }
+    .header-sub {
+      font-size: 12px; color: var(--text-3); margin-top: 1px;
+    }
+    .header-status {
+      display: flex; align-items: center; gap: 18px;
+    }
+    .status-pill {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 12px; font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--text-3);
+      transition: background 0.3s;
+    }
+    .status-dot.online  { background: var(--success); box-shadow: 0 0 8px var(--success-glow); animation: pulse-green 2s infinite; }
+    .status-dot.offline { background: var(--danger);  box-shadow: 0 0 8px var(--danger-glow); }
+    .status-dot.alert   { background: var(--danger);  box-shadow: 0 0 8px var(--danger-glow); animation: pulse-red 1s infinite; }
+
+    @keyframes pulse-green {
+      0%, 100% { opacity: 1; } 50% { opacity: 0.5; }
+    }
+    @keyframes pulse-red {
+      0%, 100% { opacity: 1; } 50% { opacity: 0.3; }
+    }
+
+    /* ── Layout ─────────────────────────────────────────────── */
+    .app-grid {
+      display: grid;
+      grid-template-columns: 1fr 420px;
+      grid-template-rows: auto 1fr;
+      gap: 20px;
+      padding: 20px 28px 28px;
+      min-height: calc(100vh - 73px);
+    }
+
+    /* ── Section headers ─────────────────────────────────────── */
+    .section-label {
+      font-size: 11px; font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin-bottom: 12px;
+    }
+
+    /* ── Camera panel ────────────────────────────────────────── */
+    .camera-panel {
+      grid-column: 1;
+      grid-row: 1 / 3;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .camera-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .camera-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .camera-name {
+      font-size: 14px; font-weight: 600;
+    }
+    .camera-meta {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .fps-badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-2);
+      background: var(--bg-card);
+      padding: 3px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+
+    .video-container {
+      position: relative;
+      background: #000;
+      aspect-ratio: 4/3;
+      overflow: hidden;
+    }
+    .video-container img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .video-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    /* Alert flash overlay */
+    .alert-flash {
+      position: absolute; inset: 0;
+      border: 3px solid var(--danger);
+      box-shadow: inset 0 0 60px rgba(239,68,68,0.25);
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      border-radius: 0;
+    }
+    .alert-flash.active { opacity: 1; animation: flash-border 1s ease-in-out infinite; }
+    @keyframes flash-border {
+      0%, 100% { opacity: 1; } 50% { opacity: 0.2; }
+    }
+
+    .video-placeholder {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 12px;
+      color: var(--text-3);
+    }
+    .video-placeholder svg { opacity: 0.3; }
+    .video-placeholder p { font-size: 13px; }
+
+    /* ── Zone status bar ─────────────────────────────────────── */
+    .zone-bar {
+      display: flex; gap: 10px;
+      padding: 14px 18px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .zone-chip {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      font-size: 12px;
+      transition: all 0.3s;
+    }
+    .zone-chip.supervised    { border-color: rgba(16,185,129,0.35); background: rgba(16,185,129,0.08); }
+    .zone-chip.inattentive   { border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.08); }
+    .zone-chip.unmonitored   { border-color: rgba(239,68,68,0.35);  background: rgba(239,68,68,0.08);  }
+    .zone-chip.alert         { border-color: var(--danger);          background: rgba(239,68,68,0.15); animation: chip-pulse 1s infinite; }
+
+    @keyframes chip-pulse {
+      0%,100% { box-shadow: 0 0 0 0 var(--danger-glow); }
+      50%      { box-shadow: 0 0 0 6px transparent; }
+    }
+
+    .zone-chip-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--text-3);
+    }
+    .supervised  .zone-chip-dot { background: var(--success); }
+    .inattentive .zone-chip-dot { background: var(--warn); }
+    .unmonitored .zone-chip-dot { background: var(--danger); }
+    .alert       .zone-chip-dot { background: var(--danger); }
+
+    /* ── Right sidebar ───────────────────────────────────────── */
+    .sidebar {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    /* ── Stat cards ──────────────────────────────────────────── */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .stat-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      transition: border-color 0.3s;
+    }
+    .stat-card.danger { border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.06); }
+    .stat-card.warn   { border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.06); }
+    .stat-label { font-size: 11px; color: var(--text-3); font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; }
+    .stat-value { font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .stat-value.danger { color: var(--danger); }
+    .stat-value.warn   { color: var(--warn); }
+    .stat-value.success{ color: var(--success); }
+
+    /* ── Alert feed ──────────────────────────────────────────── */
+    .alert-feed {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .alert-feed-header {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .alert-feed-title {
+      font-size: 14px; font-weight: 600;
+    }
+    .badge {
+      font-size: 11px; font-weight: 600;
+      padding: 3px 8px; border-radius: 20px;
+      background: var(--danger-glow);
+      color: var(--danger);
+      border: 1px solid rgba(239,68,68,0.3);
+    }
+    .badge.zero { background: var(--bg-card); color: var(--text-3); border-color: var(--border); }
+
+    .alert-list {
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .alert-card {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: background 0.2s;
+      cursor: pointer;
+      animation: slide-in 0.3s ease-out;
+    }
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateY(-10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .alert-card:hover { background: var(--bg-card-h); }
+    .alert-card.acknowledged { opacity: 0.45; }
+
+    .alert-card-top {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .alert-type-badge {
+      font-size: 10px; font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 3px 8px; border-radius: 5px;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .badge-unmonitored { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+    .badge-inattentive { background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+    .badge-unknown     { background: var(--bg-card); color: var(--text-2); border: 1px solid var(--border); }
+
+    .alert-cam { font-size: 12px; color: var(--text-2); font-family: var(--mono); }
+    .alert-time { font-size: 11px; color: var(--text-3); margin-left: auto; flex-shrink: 0; font-family: var(--mono); }
+
+    .alert-detail {
+      font-size: 12px; color: var(--text-2);
+      display: flex; gap: 10px; flex-wrap: wrap;
+    }
+    .alert-detail span {
+      display: flex; align-items: center; gap: 4px;
+    }
+
+    .alert-snapshot {
+      width: 100%; border-radius: 6px;
+      object-fit: cover;
+      max-height: 120px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+
+    .ack-btn {
+      align-self: flex-start;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-2);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .ack-btn:hover {
+      border-color: var(--success);
+      color: var(--success);
+      background: var(--success-glow);
+    }
+
+    .empty-state {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 12px; padding: 48px 24px;
+      color: var(--text-3);
+    }
+    .empty-state svg { opacity: 0.3; }
+    .empty-state p { font-size: 13px; text-align: center; line-height: 1.6; }
+
+    /* ── Notification toast ──────────────────────────────────── */
+    .toast-container {
+      position: fixed;
+      top: 90px; right: 24px;
+      z-index: 200;
+      display: flex; flex-direction: column; gap: 10px;
+      pointer-events: none;
+    }
+    .toast {
+      padding: 14px 20px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-card);
+      border: 1px solid var(--danger);
+      box-shadow: 0 8px 32px var(--danger-glow);
+      max-width: 320px;
+      pointer-events: all;
+      animation: toast-in 0.3s ease-out;
+    }
+    .toast.warn { border-color: var(--warn); box-shadow: 0 8px 32px var(--warn-glow); }
+    @keyframes toast-in {
+      from { opacity: 0; transform: translateX(20px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .toast-title { font-size: 13px; font-weight: 700; color: var(--danger); margin-bottom: 4px; }
+    .toast.warn .toast-title { color: var(--warn); }
+    .toast-body  { font-size: 12px; color: var(--text-2); }
+
+    /* ── Footer ──────────────────────────────────────────────── */
+    .footer {
+      font-size: 11px; color: var(--text-3);
+      text-align: center;
+      padding: 12px 28px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* ── Responsive ──────────────────────────────────────────── */
+    @media (max-width: 900px) {
+      .app-grid {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto;
+      }
+      .camera-panel, .sidebar { grid-column: 1; grid-row: auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <header class="header">
+    <div class="header-brand">
+      <div class="header-icon">🏊</div>
+      <div>
+        <div class="header-title">Pool Safety Monitor</div>
+        <div class="header-sub">Real-time supervision detection</div>
+      </div>
+    </div>
+    <div class="header-status">
+      <div class="status-pill" id="sys-status">
+        <span class="status-dot" id="sys-dot"></span>
+        <span id="sys-label">Connecting…</span>
+      </div>
+      <div class="status-pill">
+        <span style="color:var(--text-3); font-size:11px; font-family:var(--mono)" id="clock">--:--:--</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Toasts ──────────────────────────────────────────────────────────── -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- ── Main grid ──────────────────────────────────────────────────────── -->
+  <main class="app-grid">
+
+    <!-- Camera panel -->
+    <section class="camera-panel">
+      <div class="section-label">Live Camera Feed</div>
+      <div class="camera-card" id="cam-card">
+        <div class="camera-header">
+          <span class="camera-name" id="cam-name">cam0 — Pool Camera (Webcam Demo)</span>
+          <div class="camera-meta">
+            <span class="fps-badge" id="fps-badge">-- fps</span>
+            <span class="status-pill" id="cam-status-pill">
+              <span class="status-dot" id="cam-dot"></span>
+              <span id="cam-label">Offline</span>
+            </span>
+          </div>
+        </div>
+        <div class="video-container">
+          <img id="live-feed" src="/video_feed" alt="Live camera feed"
+               onerror="showVideoError()" />
+          <div class="alert-flash" id="alert-flash"></div>
+          <div class="video-placeholder" id="video-placeholder" style="display:none;">
+            <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9A2.25 2.25 0 004.5 18.75z"/>
+            </svg>
+            <p>Camera offline or not started<br/><small>Run <code>python main.py</code> to start</small></p>
+          </div>
+        </div>
+        <div class="zone-bar" id="zone-bar">
+          <!-- Zone chips populated by JS -->
+          <span style="font-size:12px;color:var(--text-3)">Zone status loading…</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right sidebar -->
+    <aside class="sidebar">
+      <div class="section-label">System Overview</div>
+
+      <!-- Stats -->
+      <div class="stat-grid">
+        <div class="stat-card" id="stat-alerts-card">
+          <div class="stat-label">Active Alerts</div>
+          <div class="stat-value" id="stat-alerts">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total Events</div>
+          <div class="stat-value" id="stat-total">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Acknowledged</div>
+          <div class="stat-value success" id="stat-acked">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Cameras Up</div>
+          <div class="stat-value" id="stat-cams">0</div>
+        </div>
+      </div>
+
+      <!-- Alert feed -->
+      <div class="section-label" style="margin-top:4px">Alert History</div>
+      <div class="alert-feed">
+        <div class="alert-feed-header">
+          <span class="alert-feed-title">Recent Alerts</span>
+          <span class="badge zero" id="alert-badge">0 unacked</span>
+        </div>
+        <div class="alert-list" id="alert-list">
+          <div class="empty-state" id="empty-state">
+            <svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <p>No alerts yet.<br/>All zones are being monitored.</p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="footer">
+    ⚠️ This system supplements — never replaces — physical barriers and human supervision.
+  </footer>
+
+  <!-- ── JavaScript ─────────────────────────────────────────────────────── -->
+  <script>
+    // ── State ──────────────────────────────────────────────────────────────
+    let alerts     = [];
+    let cameras    = [];
+    let hasAlert   = false;
+    let shownIds   = new Set();
+
+    // ── Clock ──────────────────────────────────────────────────────────────
+    function updateClock() {
+      document.getElementById('clock').textContent =
+        new Date().toLocaleTimeString();
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // ── Fetch alerts ───────────────────────────────────────────────────────
+    async function fetchAlerts() {
+      try {
+        const res  = await fetch('/api/alerts?limit=50');
+        const data = await res.json();
+        alerts = data;
+        renderAlerts();
+        updateStats();
+        updateSystemStatus(true);
+      } catch {
+        updateSystemStatus(false);
+      }
+    }
+
+    // ── Fetch cameras ──────────────────────────────────────────────────────
+    async function fetchCameras() {
+      try {
+        const res  = await fetch('/api/cameras');
+        cameras = await res.json();
+        renderCameraStatus();
+      } catch { /* ignore */ }
+    }
+
+    // ── Render alert cards ─────────────────────────────────────────────────
+    function renderAlerts() {
+      const list   = document.getElementById('alert-list');
+      const empty  = document.getElementById('empty-state');
+
+      if (alerts.length === 0) {
+        empty.style.display = 'flex';
+        return;
+      }
+      empty.style.display = 'none';
+
+      // Add new cards at top (don't re-render all)
+      alerts.forEach(a => {
+        if (shownIds.has(a.id)) return;
+        shownIds.add(a.id);
+
+        const card = document.createElement('div');
+        card.className = 'alert-card' + (a.acknowledged ? ' acknowledged' : '');
+        card.id = `alert-${a.id}`;
+        card.innerHTML = alertCardHTML(a);
+        list.insertBefore(card, list.firstChild);
+
+        // Toast for brand-new unacknowledged alerts
+        if (!a.acknowledged) showToast(a);
+      });
+
+      // Update ack state
+      alerts.forEach(a => {
+        const card = document.getElementById(`alert-${a.id}`);
+        if (card && a.acknowledged) card.classList.add('acknowledged');
+      });
+
+      // Alert flash on camera feed
+      const unacked = alerts.filter(a => !a.acknowledged);
+      const flash = document.getElementById('alert-flash');
+      hasAlert = unacked.length > 0;
+      flash.classList.toggle('active', hasAlert);
+    }
+
+    function alertCardHTML(a) {
+      const ts = new Date(a.timestamp + 'Z').toLocaleTimeString();
+      const badgeClass = a.event_type === 'UNMONITORED_CHILD' ? 'badge-unmonitored'
+                       : a.event_type === 'INATTENTIVE_ADULT' ? 'badge-inattentive'
+                       : 'badge-unknown';
+      const label = a.event_type === 'UNMONITORED_CHILD' ? '⛔ Unmonitored Child'
+                  : a.event_type === 'INATTENTIVE_ADULT' ? '⚠️ Inattentive Adult'
+                  : a.event_type;
+
+      const details = a.details || {};
+      const zone    = details.zone || '—';
+      const kids    = details.children_count ?? '?';
+      const adults  = details.adults_count   ?? '?';
+
+      const snapshotHtml = a.snapshot_path
+        ? `<img class="alert-snapshot" id="snap-${a.id}"
+             src="/snapshots/${a.snapshot_path.replace(/.*[/\\]/, '')}"
+             alt="Snapshot" onclick="toggleSnap(${a.id})" />`
+        : '';
+
+      return `
+        <div class="alert-card-top">
+          <span class="alert-type-badge ${badgeClass}">${label}</span>
+          <span class="alert-cam">${a.camera_id}</span>
+          <span class="alert-time">${ts}</span>
+        </div>
+        <div class="alert-detail">
+          <span>📍 ${zone}</span>
+          <span>👶 ${kids} child(ren)</span>
+          <span>👤 ${adults} adult(s)</span>
+        </div>
+        ${snapshotHtml}
+        ${!a.acknowledged
+          ? `<button class="ack-btn" onclick="acknowledge(${a.id})">Mark as reviewed</button>`
+          : '<span style="font-size:11px;color:var(--success)">✓ Reviewed</span>'}
+      `;
+    }
+
+    // ── Acknowledge ────────────────────────────────────────────────────────
+    async function acknowledge(id) {
+      await fetch(`/api/alerts/${id}/acknowledge`, { method: 'POST' });
+      const a = alerts.find(x => x.id === id);
+      if (a) a.acknowledged = true;
+      const card = document.getElementById(`alert-${id}`);
+      if (card) {
+        card.classList.add('acknowledged');
+        card.querySelector('.ack-btn')?.replaceWith(
+          Object.assign(document.createElement('span'), {
+            style: 'font-size:11px;color:var(--success)',
+            textContent: '✓ Reviewed',
+          })
+        );
+      }
+      updateStats();
+    }
+
+    function toggleSnap(id) {
+      const img = document.getElementById(`snap-${id}`);
+      if (img) img.style.display = img.style.display === 'none' ? 'block' : 'none';
+    }
+
+    // ── Stats ──────────────────────────────────────────────────────────────
+    function updateStats() {
+      const unacked = alerts.filter(a => !a.acknowledged).length;
+      const acked   = alerts.filter(a =>  a.acknowledged).length;
+
+      document.getElementById('stat-alerts').textContent = unacked;
+      document.getElementById('stat-total').textContent  = alerts.length;
+      document.getElementById('stat-acked').textContent  = acked;
+
+      const alertBadge = document.getElementById('alert-badge');
+      alertBadge.textContent = `${unacked} unacked`;
+      alertBadge.className = 'badge' + (unacked > 0 ? '' : ' zero');
+
+      const alertsCard = document.getElementById('stat-alerts-card');
+      alertsCard.className = 'stat-card' + (unacked > 0 ? ' danger' : '');
+      document.getElementById('stat-alerts').className = 'stat-value' + (unacked > 0 ? ' danger' : '');
+    }
+
+    // ── Camera status ──────────────────────────────────────────────────────
+    function renderCameraStatus() {
+      const onlineCams = cameras.filter(c => c.online).length;
+      document.getElementById('stat-cams').textContent = `${onlineCams}/${cameras.length || 1}`;
+
+      const cam = cameras[0];
+      if (!cam) return;
+
+      const dot   = document.getElementById('cam-dot');
+      const label = document.getElementById('cam-label');
+      const fps   = document.getElementById('fps-badge');
+
+      dot.className   = 'status-dot ' + (cam.online ? 'online' : 'offline');
+      label.textContent = cam.online ? 'Online' : 'Offline';
+      fps.textContent   = cam.online ? `${cam.fps} fps` : '-- fps';
+
+      // Zone status chips
+      const zoneBar = document.getElementById('zone-bar');
+      if (cam.zones && Object.keys(cam.zones).length > 0) {
+        zoneBar.innerHTML = Object.entries(cam.zones).map(([name, state]) => {
+          const cls = stateToClass(state);
+          return `<div class="zone-chip ${cls}">
+            <div class="zone-chip-dot"></div>
+            <span>${name}</span>
+            <span style="color:var(--text-3);font-size:10px">${state}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    function stateToClass(state) {
+      if (!state) return '';
+      if (state.includes('ALERT'))       return 'alert';
+      if (state.includes('INATTENTIVE')) return 'inattentive';
+      if (state.includes('UNMONITORED')) return 'unmonitored';
+      if (state.includes('SUPERVISED'))  return 'supervised';
+      return '';
+    }
+
+    // ── System status ──────────────────────────────────────────────────────
+    function updateSystemStatus(ok) {
+      const dot   = document.getElementById('sys-dot');
+      const label = document.getElementById('sys-label');
+      dot.className     = 'status-dot ' + (ok ? (hasAlert ? 'alert' : 'online') : 'offline');
+      label.textContent = ok ? (hasAlert ? 'ALERT ACTIVE' : 'Monitoring') : 'Disconnected';
+    }
+
+    // ── Toasts ─────────────────────────────────────────────────────────────
+    let shownToasts = new Set();
+
+    function showToast(alert) {
+      if (shownToasts.has(alert.id)) return;
+      shownToasts.add(alert.id);
+
+      const tc  = document.getElementById('toast-container');
+      const t   = document.createElement('div');
+      const isWarn = alert.event_type === 'INATTENTIVE_ADULT';
+      t.className = 'toast' + (isWarn ? ' warn' : '');
+      t.innerHTML = `
+        <div class="toast-title">${isWarn ? '⚠️ Adult Not Supervising' : '⛔ Child Unmonitored'}</div>
+        <div class="toast-body">Zone: ${alert.details?.zone || '—'} · ${alert.camera_id}</div>
+      `;
+      tc.appendChild(t);
+      setTimeout(() => t.remove(), 6000);
+    }
+
+    // ── Video error ────────────────────────────────────────────────────────
+    function showVideoError() {
+      document.getElementById('video-placeholder').style.display = 'flex';
+      document.getElementById('live-feed').style.display = 'none';
+    }
+
+    // ── Polling ────────────────────────────────────────────────────────────
+    fetchAlerts();
+    fetchCameras();
+    setInterval(fetchAlerts,  2000);
+    setInterval(fetchCameras, 3000);
+  </script>
+</body>
+</html>
